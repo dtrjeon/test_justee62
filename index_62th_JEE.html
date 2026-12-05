@@ -1667,6 +1667,52 @@ pre.code-block {
 /* ── 서버 모드 ── */
 
 </style>
+<script>
+// ── 게스트(읽기 전용): 인증 확인을 제외한 모든 전송(POST)을 차단 ──
+function isGuest() {
+  try { return sessionStorage.getItem('guest62') === '1' || localStorage.getItem('guest62') === '1'; } catch (e) { return false; }
+}
+function setGuest(on, remember) {
+  try {
+    sessionStorage.removeItem('guest62'); localStorage.removeItem('guest62');
+    if (on) { sessionStorage.setItem('guest62', '1'); if (remember) localStorage.setItem('guest62', '1'); }
+  } catch (e) {}
+  showGuestBar();
+}
+function exitGuest() {
+  setGuest(false);
+  ['guest62','index_admin_verified','index_admin_token','index_monitor_verified','index_admin_remember'].forEach(function(k) { localStorage.removeItem(k); });
+  sessionStorage.removeItem('admin_auth_62');
+  location.reload();
+}
+function showGuestBar() {
+  if (!document.body) return;
+  var bar = document.getElementById('guest-bar');
+  if (!isGuest()) { if (bar) bar.remove(); return; }
+  if (bar) return;
+  bar = document.createElement('button');
+  bar.id = 'guest-bar'; bar.type = 'button';
+  bar.textContent = '👁️ 게스트(읽기 전용) · 종료';
+  bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:8px;z-index:99999;padding:7px 14px;border:none;border-radius:20px;background:#c0392b;color:#fff;font-size:12px;font-weight:700;white-space:nowrap;';
+  bar.onclick = exitGuest;
+  document.body.appendChild(bar);
+}
+(function() {
+  var realFetch = window.fetch;
+  window.fetch = function(url, opt) {
+    if (isGuest() && opt && String(opt.method || '').toUpperCase() === 'POST') {
+      var action = '';
+      try { action = JSON.parse(opt.body).action || ''; } catch (e) {}
+      if (action !== 'verify_admin') {
+        alert('👁️ 게스트 계정은 읽기만 가능합니다.');
+        return Promise.resolve(new Response(JSON.stringify({ status: 'error', message: '게스트 계정은 읽기만 가능합니다.' })));
+      }
+    }
+    return realFetch.apply(this, arguments);
+  };
+  document.addEventListener('DOMContentLoaded', showGuestBar);
+})();
+</script>
 </head>
 <body>
 
@@ -2605,7 +2651,7 @@ pre.code-block {
   });
 })();
 
-const APP_VERSION='index v2026.10.22-20';
+const APP_VERSION='index v2026.12.05-1';
 const LS_SEQ       = 'report_seq_counter';
 const LS_JO        = 'report_jo_data';
 const LS_SUBMITTED = 'report_submitted';
@@ -6218,6 +6264,7 @@ function openAdminKey() {
 function onAdminLogout(skipConfirm) {
   if (!isVerifiedUser() && skipConfirm !== true) return;
   if (skipConfirm !== true && !window.confirm('관리자 인증을 해제하시겠습니까?\n해제하면 본인 조/그룹만 조회할 수 있는 일반 화면으로 전환됩니다.')) return;
+  setGuest(false);
   localStorage.removeItem('index_admin_verified');
   localStorage.removeItem('index_admin_token');
   localStorage.removeItem('index_delete_token');
@@ -8554,13 +8601,22 @@ function confirmAdminAuth() {
   if (!val) return;
 
   inp.disabled = true;
+  var idEl = document.getElementById('admin-auth-id');
+  var uid = idEl ? idEl.value.trim() : '';
   fetch(scriptUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ action: 'verify_admin', password: val })
+    body: JSON.stringify({ action: 'verify_admin', password: val, id: uid })
   })
     .then(function(r) { return r.json(); })
     .then(function(json) {
+      if (uid && !json.guest) json = { status: 'error' }; // 구버전 서버 응답 차단
+      if (json.status === 'ok') {
+        var rc = document.getElementById('admin-auth-remember');
+        setGuest(!!json.guest, !!(rc && rc.checked));
+        if (idEl) idEl.value = '';
+        inp.disabled = false;
+      }
       if (json.status === 'ok' && json.level === 'deleter') {
         // 삭제 전용 비밀번호 — 관리자/열람 권한은 열지 않고 삭제 토큰만 저장
         localStorage.setItem('index_delete_token', json.token || '');
@@ -10215,6 +10271,7 @@ function showStatus(msg, type) {
     <div style="font-size:32px;margin-bottom:8px;">🔒</div>
     <div style="font-size:14px;font-weight:700;color:#1a3a9e;margin-bottom:4px;">관리자 인증</div>
     <div id="admin-auth-who" style="font-size:12px;color:#666;min-height:16px;margin-bottom:12px;"></div>
+    <input type="text" id="admin-auth-id" placeholder="ID (게스트만 입력)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:38px;font-size:14px;text-align:center;border:1.5px solid #c5cde8;border-radius:8px;margin-bottom:8px;">
     <input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" id="admin-auth-input" maxlength="10" placeholder="비밀번호 입력"
       style="width:100%;height:42px;font-size:18px;text-align:center;border:1.5px solid #c5cde8;border-radius:8px;outline:none;letter-spacing:4px;margin-bottom:8px;"
       onkeydown="if(event.key==='Enter')confirmAdminAuth()">

@@ -23,6 +23,9 @@ var ADMIN_PW   = '7463';
 // 7463과 동일한 admin 권한을 갖는 추가 비밀번호들 (예: 다른 관리자 인원용)
 var ADMIN_PW_EXTRA = ['7963', '7834'];
 var MONITOR_PW = '9191';
+// 게스트(읽기 전용) 계정
+var GUEST_ID = 'guest';
+var GUEST_PW = '1234';
 // 공개보고 대상 설정/보고조 선정·변경 전용 비밀번호 (그룹장·부그룹장용).
 // set_public_config 요청이 그룹장 신분(byRole='group')으로 오면 body.groupPw가 이 값과 같아야 한다.
 // (MONITOR_PW와 값이 같아도 서로 독립적으로 바꿀 수 있다)
@@ -252,7 +255,7 @@ function doGet(e) {
 
     // ── 버전 조회 ─────────────────────────────────────────────
     if (action === 'get_version') {
-      return ok({ version: 'gas v2026.10.21-5', gasVersion: 'gas v2026.10.21-5', updated: nowKST() });
+      return ok({ version: 'gas v2026.12.05-1', gasVersion: 'gas v2026.12.05-1', updated: nowKST() });
     }
 
     return err('알 수 없는 action: ' + action);
@@ -277,11 +280,24 @@ function doPost(e) {
   var action = body.action || '';
 
   try {
+    // ── 게스트 토큰이 실린 요청은 인증 외에는 모두 거부 ──
+    if (action !== 'verify_admin' &&
+        (getTokenLevel(body.adminToken) === 'guest' || getTokenLevel(body.authToken) === 'guest')) {
+      return err('👁️ 게스트 계정은 읽기만 가능합니다.');
+    }
     // ── 관리자 비밀번호 검증 ──────────────────────────────────
     // 성공 시 세션 토큰을 함께 발급한다 — 클라이언트는 이후 admin 전용
     // 쓰기 요청(삭제/수정/조정보 저장 등)에 이 토큰을 동봉해야 한다.
     if (action === 'verify_admin') {
       var pw = String(body.password || '');
+      var uid = String(body.id || '').trim().toLowerCase();
+      // 게스트 계정(읽기 전용) — 화면은 열람(monitor)과 같고, 토큰은 'guest'라 어떤 쓰기 권한도 없다
+      if (uid) {
+        if (uid === GUEST_ID && pw === GUEST_PW) {
+          return ok({ verified: true, level: 'monitor', guest: true, token: issueAuthToken('guest') });
+        }
+        return err('ID 또는 비밀번호가 올바르지 않습니다');
+      }
       if (pw === ADMIN_PW || ADMIN_PW_EXTRA.indexOf(pw) > -1) {
         return ok({ verified: true, level: 'admin', token: issueAuthToken('admin') });
       } else if (DELETE_PW_LIST.length && DELETE_PW_LIST.indexOf(pw) > -1) {
