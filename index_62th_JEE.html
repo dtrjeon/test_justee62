@@ -1672,11 +1672,28 @@ pre.code-block {
 function isGuest() {
   try { return sessionStorage.getItem('guest62') === '1' || localStorage.getItem('guest62') === '1'; } catch (e) { return false; }
 }
+// 게스트는 '내 조 설정'이 E그룹 그룹장 TEST로 고정된다. 종료하면 원래 설정으로 되돌린다.
+function syncGuestPreset() {
+  try {
+    var KEY = 'report_user_preset', BAK = 'preset_before_guest';
+    if (isGuest()) {
+      if (localStorage.getItem(BAK) === null) localStorage.setItem(BAK, localStorage.getItem(KEY) || '');
+      localStorage.setItem(KEY, JSON.stringify({ name: 'TEST', scope: 'group', group: 'E', role: '그룹장' }));
+    } else if (localStorage.getItem(BAK) !== null) {
+      var old = localStorage.getItem(BAK);
+      if (old) localStorage.setItem(KEY, old); else localStorage.removeItem(KEY);
+      localStorage.removeItem(BAK);
+    }
+  } catch (e) {}
+}
 function setGuest(on, remember) {
   try {
     sessionStorage.removeItem('guest62'); localStorage.removeItem('guest62');
     if (on) { sessionStorage.setItem('guest62', '1'); if (remember) localStorage.setItem('guest62', '1'); }
   } catch (e) {}
+  syncGuestPreset();
+  if (typeof updatePresetIndicator === 'function') updatePresetIndicator();
+  if (typeof buildJoDropdown === 'function') buildJoDropdown();
   showGuestBar();
 }
 function exitGuest() {
@@ -1710,6 +1727,7 @@ function showGuestBar() {
     }
     return realFetch.apply(this, arguments);
   };
+  syncGuestPreset();
   document.addEventListener('DOMContentLoaded', showGuestBar);
 })();
 </script>
@@ -2651,7 +2669,7 @@ function showGuestBar() {
   });
 })();
 
-const APP_VERSION='index v2026.12.05-1';
+const APP_VERSION='index v2026.12.05-2';
 const LS_SEQ       = 'report_seq_counter';
 const LS_JO        = 'report_jo_data';
 const LS_SUBMITTED = 'report_submitted';
@@ -3364,6 +3382,7 @@ function _clearKeyAuth() {
   ['index_admin_verified','index_admin_token','index_monitor_verified','index_delete_token','index_delete_at','index_edit_token','index_edit_at','index_admin_remember','index_auth_who'].forEach(function(k) { localStorage.removeItem(k); });
 }
 function savePreset(data) {
+  if (isGuest()) { showStatus('👁️ 게스트는 내 조 설정이 고정되어 있습니다.', 'info'); return; }
   _histWide = false;
   var released = false;
   try {
@@ -3416,6 +3435,7 @@ function clearPreset() {
 }
 
 function onClearPreset() {
+  if (isGuest()) { closePresetModal(); showStatus('👁️ 게스트는 내 조 설정이 고정되어 있습니다.', 'info'); return; }
   clearPreset();
   closePresetModal();
   showStatus('내 조 설정이 해제되었습니다.', 'info');
@@ -3508,7 +3528,20 @@ const DEFAULT_JO = [{
   ban: '수지주일반'
 }];
 
+// 20조는 게스트 화면에만 보이는 테스트 조 (E그룹)
+function addGuestJo(arr) {
+  if (!isGuest()) return arr;
+  return arr.filter(function(j) { return String(j.jo) !== '20'; }).concat([{
+    jo: '20', leader: 'TEST1', leaderStep: '', trainer: 'TEST2', trainerStep: '',
+    trainee: 'TEST3', traineeStep: '', group: 'E', ban: '수지주일반'
+  }]);
+}
+
 function getJoData() {
+  return addGuestJo(getStoredJoData());
+}
+
+function getStoredJoData() {
   try {
     var d = JSON.parse(localStorage.getItem(LS_JO));
     if (!d || !d.length) return filterJo12(DEFAULT_JO);

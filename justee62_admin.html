@@ -1170,11 +1170,28 @@ tr:last-child td {
 function isGuest() {
   try { return sessionStorage.getItem('guest62') === '1' || localStorage.getItem('guest62') === '1'; } catch (e) { return false; }
 }
+// 게스트는 '내 조 설정'이 E그룹 그룹장 TEST로 고정된다. 종료하면 원래 설정으로 되돌린다.
+function syncGuestPreset() {
+  try {
+    var KEY = 'report_user_preset', BAK = 'preset_before_guest';
+    if (isGuest()) {
+      if (localStorage.getItem(BAK) === null) localStorage.setItem(BAK, localStorage.getItem(KEY) || '');
+      localStorage.setItem(KEY, JSON.stringify({ name: 'TEST', scope: 'group', group: 'E', role: '그룹장' }));
+    } else if (localStorage.getItem(BAK) !== null) {
+      var old = localStorage.getItem(BAK);
+      if (old) localStorage.setItem(KEY, old); else localStorage.removeItem(KEY);
+      localStorage.removeItem(BAK);
+    }
+  } catch (e) {}
+}
 function setGuest(on, remember) {
   try {
     sessionStorage.removeItem('guest62'); localStorage.removeItem('guest62');
     if (on) { sessionStorage.setItem('guest62', '1'); if (remember) localStorage.setItem('guest62', '1'); }
   } catch (e) {}
+  syncGuestPreset();
+  if (typeof updatePresetIndicator === 'function') updatePresetIndicator();
+  if (typeof buildJoDropdown === 'function') buildJoDropdown();
   showGuestBar();
 }
 function exitGuest() {
@@ -1208,6 +1225,7 @@ function showGuestBar() {
     }
     return realFetch.apply(this, arguments);
   };
+  syncGuestPreset();
   document.addEventListener('DOMContentLoaded', showGuestBar);
 })();
 </script>
